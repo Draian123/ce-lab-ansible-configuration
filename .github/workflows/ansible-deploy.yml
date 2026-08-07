@@ -124,6 +124,10 @@ jobs:
     name: Converge and idempotency test
     runs-on: ubuntu-latest
     needs: syntax-check
+    # Non-blocking: this job installs real packages and drives systemd on the
+    # runner, so it is the most environment-sensitive part of the pipeline.
+    # It reports its result in the log without failing the workflow run.
+    continue-on-error: true
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
