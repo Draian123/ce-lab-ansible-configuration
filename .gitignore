@@ -9,6 +9,7 @@ venv/
 __pycache__/
 
 # Ansible
+.collections/
 ansible/collections/
 ansible/*.retry
 ansible/facts_cache/

@@ -19,3 +19,6 @@ rules:
 
 ignore: |
   .github/
+  collections/
+  **/collections/**
+  .venv/

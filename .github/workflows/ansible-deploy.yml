@@ -47,6 +47,11 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    # Collections install outside the checkout so the linters below never walk
+    # third-party YAML. ansible-lint reads the same path, so it still resolves
+    # every module the playbooks reference.
+    env:
+      ANSIBLE_COLLECTIONS_PATH: ${{ github.workspace }}/.collections
     steps:
       - name: Check out the repository
         uses: actions/checkout@v4
