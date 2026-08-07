@@ -1,0 +1,83 @@
+---
+# System update / patching playbook.
+#
+# Applies OS package updates across every managed node, reboots only when the
+# packages actually require it, and waits for each host to come back before
+# moving on.
+#
+#   ansible-playbook -i inventory/dev.ini playbooks/system-update.yml --check
+#   ansible-playbook -i inventory/prod.ini playbooks/system-update.yml -e allow_reboot=true
+
+- name: Apply system updates
+  hosts: all
+  become: true
+  gather_facts: true
+  serial: "{{ 1 if env_name | default('dev') == 'prod' else '50%' }}"
+
+  vars:
+    # Reboots are opt-in: pass -e allow_reboot=true to enable them.
+    allow_reboot: false
+    reboot_timeout: 600
+
+  tasks:
+    - name: Update the apt cache
+      ansible.builtin.apt:
+        update_cache: true
+      changed_when: false
+
+    - name: List packages with available upgrades
+      ansible.builtin.apt:
+        upgrade: dist
+      check_mode: true
+      register: pending_updates
+      changed_when: false
+
+    - name: Report pending updates
+      ansible.builtin.debug:
+        msg: "{{ inventory_hostname }}: {{ 'updates available' if pending_updates.changed else 'already up to date' }}"
+
+    - name: Apply all available upgrades
+      ansible.builtin.apt:
+        upgrade: dist
+        autoremove: true
+        autoclean: true
+      register: upgrade_result
+
+    - name: Check whether a reboot is required
+      ansible.builtin.stat:
+        path: /var/run/reboot-required
+      register: reboot_required
+
+    - name: Report reboot status
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }}: reboot
+          {{ 'required' if reboot_required.stat.exists else 'not required' }}
+          (allow_reboot={{ allow_reboot }})
+
+    - name: Reboot the host and wait for it to return
+      ansible.builtin.reboot:
+        msg: "Reboot triggered by the Ansible system-update playbook"
+        reboot_timeout: "{{ reboot_timeout }}"
+        post_reboot_delay: 15
+        test_command: uptime
+      when:
+        - reboot_required.stat.exists
+        - allow_reboot | bool
+
+    - name: Verify critical services are running after patching
+      ansible.builtin.service_facts:
+
+    - name: Assert nginx survived the update
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['nginx.service'].state == 'running'
+        fail_msg: "nginx is not running on {{ inventory_hostname }} after the update"
+      when: "'webservers' in group_names"
+
+    - name: Assert postgresql survived the update
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['postgresql.service'].state in ['running', 'active']
+        fail_msg: "postgresql is not running on {{ inventory_hostname }} after the update"
+      when: "'dbservers' in group_names"

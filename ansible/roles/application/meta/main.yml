@@ -1,0 +1,19 @@
+---
+galaxy_info:
+  role_name: application
+  author: Draian123
+  description: Deploys the demo web application as a systemd service.
+  license: MIT
+  min_ansible_version: "2.14"
+  platforms:
+    - name: Ubuntu
+      versions:
+        - jammy
+        - noble
+  galaxy_tags:
+    - deployment
+    - systemd
+
+# The app expects the baseline user/packages created by `common`.
+dependencies:
+  - role: common

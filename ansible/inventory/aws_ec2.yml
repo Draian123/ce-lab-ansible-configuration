@@ -1,0 +1,48 @@
+---
+# ---------------------------------------------------------------------------
+# Dynamic inventory - amazon.aws.aws_ec2 plugin
+#
+# Instead of hard-coding IP addresses, this builds the inventory at runtime
+# from the EC2 API. Instances are grouped by their tags, so an instance
+# tagged Role=webserver / Environment=dev lands in the `webservers` and
+# `dev` groups automatically.
+#
+# Requirements: pip install "boto3>=1.28" and valid AWS credentials.
+# Usage:        ansible-inventory -i inventory/aws_ec2.yml --graph
+# ---------------------------------------------------------------------------
+plugin: amazon.aws.aws_ec2
+
+regions:
+  - eu-west-1
+
+# Only look at instances that are actually running and belong to this lab.
+filters:
+  instance-state-name: running
+  "tag:Project": ce-lab-ansible
+
+# Prefer the Name tag as the inventory hostname, fall back to instance id.
+hostnames:
+  - tag:Name
+  - instance-id
+
+# Build groups from tags: Role=webserver -> group "webservers"
+keyed_groups:
+  - key: tags.Role
+    prefix: ""
+    separator: ""
+  - key: tags.Environment
+    prefix: ""
+    separator: ""
+  - key: placement.availability_zone
+    prefix: az
+
+# Extra host variables derived from the API response.
+compose:
+  ansible_host: private_ip_address
+  env_name: tags.Environment | default('dev')
+
+# Cache API responses so repeated runs do not hammer the EC2 endpoint.
+cache: true
+cache_plugin: jsonfile
+cache_timeout: 300
+cache_connection: /tmp/ansible_ec2_inventory_cache

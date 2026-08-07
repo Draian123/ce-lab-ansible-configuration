@@ -5,3 +5,13 @@
 .DS_Store
 *.log
 __pycache__/
+
+# Ansible
+ansible/collections/
+ansible/*.retry
+ansible/facts_cache/
+
+# Credentials - never commit these
+*.pem
+*.key
+.env

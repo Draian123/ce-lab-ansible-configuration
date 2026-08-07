@@ -1,0 +1,79 @@
+---
+- name: Install PostgreSQL packages
+  ansible.builtin.apt:
+    name: "{{ postgresql_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Ensure PostgreSQL is started and enabled at boot
+  ansible.builtin.service:
+    name: "{{ postgresql_service }}"
+    state: started
+    enabled: true
+
+- name: Deploy postgresql.conf tuning overrides
+  ansible.builtin.template:
+    src: postgresql.conf.j2
+    dest: "{{ postgresql_conf_dir }}/conf.d/10-ansible.conf"
+    owner: postgres
+    group: postgres
+    mode: "0640"
+  notify: Restart postgresql
+
+- name: Deploy pg_hba.conf
+  ansible.builtin.template:
+    src: pg_hba.conf.j2
+    dest: "{{ postgresql_conf_dir }}/pg_hba.conf"
+    owner: postgres
+    group: postgres
+    mode: "0640"
+    backup: true
+  notify: Reload postgresql
+
+# Apply configuration before touching roles/databases so the connection
+# settings below match what the server is actually running with.
+- name: Apply pending PostgreSQL configuration changes
+  ansible.builtin.meta: flush_handlers
+
+- name: Create the application database role
+  community.postgresql.postgresql_user:
+    name: "{{ postgresql_database_user }}"
+    password: "{{ postgresql_database_password }}"
+    role_attr_flags: LOGIN
+    state: present
+  become: true
+  become_user: postgres
+  no_log: true
+
+- name: Create the application database
+  community.postgresql.postgresql_db:
+    name: "{{ postgresql_database_name }}"
+    owner: "{{ postgresql_database_user }}"
+    encoding: "{{ postgresql_database_encoding }}"
+    state: present
+  become: true
+  become_user: postgres
+
+- name: Grant the application role full access to its database
+  community.postgresql.postgresql_privs:
+    db: "{{ postgresql_database_name }}"
+    role: "{{ postgresql_database_user }}"
+    type: database
+    privs: ALL
+    state: present
+  become: true
+  become_user: postgres
+
+- name: Verify the database answers queries
+  community.postgresql.postgresql_query:
+    db: "{{ postgresql_database_name }}"
+    query: SELECT version();
+  become: true
+  become_user: postgres
+  register: postgresql_check
+  changed_when: false
+
+- name: Show the running PostgreSQL version
+  ansible.builtin.debug:
+    msg: "{{ postgresql_check.query_result[0].version }}"

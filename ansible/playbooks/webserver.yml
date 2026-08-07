@@ -1,0 +1,54 @@
+---
+# Configures the web tier: baseline hardening, the application service, and
+# nginx in front of it.
+#
+#   ansible-playbook -i inventory/dev.ini playbooks/webserver.yml --check
+#   ansible-playbook -i inventory/dev.ini playbooks/webserver.yml
+#   ansible-playbook -i inventory/prod.ini playbooks/webserver.yml --tags nginx
+
+- name: Configure web servers
+  hosts: webservers
+  become: true
+  gather_facts: true
+
+  # Roll production out one node at a time so the load balancer always has a
+  # healthy backend; dev has a single node so the batch size is irrelevant.
+  serial: "{{ 1 if env_name | default('dev') == 'prod' else '100%' }}"
+  max_fail_percentage: 0
+
+  pre_tasks:
+    - name: Fail early on unsupported distributions
+      ansible.builtin.assert:
+        that:
+          - ansible_os_family == "Debian"
+        fail_msg: >-
+          This playbook targets Debian/Ubuntu hosts, but
+          {{ inventory_hostname }} reports {{ ansible_os_family }}.
+        success_msg: "{{ ansible_distribution }} {{ ansible_distribution_version }} is supported."
+
+  roles:
+    - role: common
+      tags: [common, baseline]
+
+    - role: application
+      tags: [app, deploy]
+
+    - role: nginx
+      tags: [nginx, web]
+
+  post_tasks:
+    - name: Verify the site is reachable through nginx
+      ansible.builtin.uri:
+        url: "http://127.0.0.1/"
+        status_code: 200
+        return_content: true
+      register: web_check
+      changed_when: false
+      tags: [verify]
+
+    - name: Report the deployed version
+      ansible.builtin.debug:
+        msg: >-
+          {{ inventory_hostname }} serving {{ application_name }} {{ application_version }}
+          in {{ env_name | default('dev') }} - nginx responded {{ web_check.status }}
+      tags: [verify]

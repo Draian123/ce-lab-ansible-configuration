@@ -1,0 +1,15 @@
+---
+profile: moderate
+
+exclude_paths:
+  - .github/
+  - .git/
+  - collections/
+
+# Roles in this repo are lab roles, not Galaxy-published ones.
+skip_list:
+  - galaxy[version-incorrect]  # no semantic version tag on the repo
+  - name[template]             # allow Jinja in a few task names
+
+warn_list:
+  - experimental
