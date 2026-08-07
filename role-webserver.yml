@@ -1,0 +1,16 @@
+---
+# Applies the reusable `webserver` role.
+# Linted and syntax-checked rather than dry-run: the role's "Ensure nginx is
+# running" task talks to systemd, which is not available in every environment
+# (plain WSL, Docker containers).
+#   ansible-lint roles/webserver
+#   ansible-playbook role-webserver.yml --syntax-check
+- name: Apply webserver role
+  hosts: webservers
+  become: true
+
+  roles:
+    - role: webserver
+      vars:
+        webserver_document_root: "/var/www/{{ app_name }}"
+        webserver_server_name: "{{ nginx_server_name }}"

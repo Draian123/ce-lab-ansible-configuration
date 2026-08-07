@@ -1,3 +1,5 @@
+.venv/
+venv/
 *.retry
 .vault_pass
 .vscode/
