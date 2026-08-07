@@ -1,18 +1,16 @@
 .venv/
 venv/
 *.retry
-.vault_pass
-.vscode/
-.idea/
-.DS_Store
-*.log
 __pycache__/
 
 # Ansible
-.collections/
-ansible/collections/
-ansible/*.retry
-ansible/facts_cache/
+.vault_pass
+*.retry
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
 
 # Credentials - never commit these
 *.pem

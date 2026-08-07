@@ -1,4 +1,5 @@
 ---
+# Also picked up by ansible-lint, which runs yamllint rules internally.
 extends: default
 
 rules:
@@ -19,6 +20,4 @@ rules:
 
 ignore: |
   .github/
-  collections/
-  **/collections/**
   .venv/

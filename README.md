@@ -9,17 +9,6 @@ Ansible playbooks that configure a server with nginx, git, curl, application
 directories, and a custom web server configuration. A GitHub Actions workflow
 validates the playbooks on every push.
 
-The repository has two layers:
-
-1. **The core lab** (repository root) — playbooks targeting `localhost` over a
-   local connection, safe to dry-run anywhere.
-2. **An extended multi-tier project** (`ansible/`) — the same ideas applied to a
-   real fleet: nginx + application servers in front of PostgreSQL, with
-   multi-environment inventories, dynamic AWS inventory, and an idempotency-
-   enforcing pipeline. See [Extended Project](#extended-project) below.
-
----
-
 ## Project Structure
 
 ```
@@ -41,13 +30,9 @@ The repository has two layers:
 ├── site.yml                        # Base configuration playbook
 ├── webserver.yml                   # Web server playbook
 ├── role-webserver.yml              # Playbook that applies the role
-├── .github/workflows/
-│   ├── ansible-ci.yml              # CI pipeline (lint + syntax + dry-run)
-│   └── ansible-deploy.yml          # CI/CD for the extended project
-└── ansible/                        # Extended multi-tier project
+└── .github/workflows/
+    └── ansible-ci.yml              # CI pipeline
 ```
-
----
 
 ## How to Run
 
@@ -93,7 +78,22 @@ command. If your sudo requires a password, add `--ask-become-pass`.
 "Ensure nginx is running" task talks to systemd, which is not available in every
 environment (plain WSL, Docker containers).
 
----
+## Inventory
+
+`inventory.ini` targets `localhost` over a local connection, so the playbooks
+are safe to run and dry-run in any classroom environment — no SSH keys, no cloud
+resources.
+
+```ini
+[local]
+localhost ansible_connection=local ansible_python_interpreter=/usr/bin/python3
+
+[webservers]
+localhost ansible_connection=local ansible_python_interpreter=/usr/bin/python3
+```
+
+`ansible.cfg` points Ansible at this inventory by default, so `ansible all -m
+ping` and every `ansible-playbook` command work without `-i`.
 
 ## Variables and Templating
 
@@ -130,8 +130,6 @@ Override it at run time without touching a file:
 ansible-playbook site.yml --check --diff -e app_environment=production
 ```
 
----
-
 ## The `webserver` Role
 
 Roles package tasks, templates, defaults, and handlers into a portable unit.
@@ -160,8 +158,6 @@ This role is a portable baseline, not a copy of `webserver.yml`. It covers
 packages, document root, and index page; `webserver.yml` goes further by writing
 an nginx virtual host and enabling the site.
 
----
-
 ## CI/CD
 
 `.github/workflows/ansible-ci.yml` runs on every push and pull request to `main`:
@@ -173,10 +169,6 @@ an nginx virtual host and enabling the site.
 5. `ansible-playbook <playbook> --syntax-check` for all three playbooks
 6. `ansible-playbook site.yml --check --diff` — full dry run
 
-A second workflow, `ansible-deploy.yml`, covers the extended project.
-
----
-
 ## Verified Locally
 
 Run against Ubuntu with `ansible-core` 2.21:
@@ -184,14 +176,12 @@ Run against Ubuntu with `ansible-core` 2.21:
 | Check | Result |
 |---|---|
 | `ansible all -m ping` | `SUCCESS => "ping": "pong"` |
-| `ansible-lint` (core lab, 9 files) | 0 failures, 0 warnings — passes the `production` profile |
+| `ansible-lint` (9 files) | 0 failures, 0 warnings — passes the `production` profile |
 | `ansible-playbook site.yml --syntax-check` | pass |
 | `ansible-playbook webserver.yml --syntax-check` | pass |
 | `ansible-playbook role-webserver.yml --syntax-check` | pass |
 | `ansible-playbook site.yml --check --diff` | `ok=6 changed=4 failed=0` |
 | `ansible-playbook webserver.yml --check --diff` | `ok=6 changed=5 failed=0` |
-
----
 
 ## Key Decisions
 
@@ -201,139 +191,11 @@ Run against Ubuntu with `ansible-core` 2.21:
 - **`become: true` on the plays** — installing packages and writing under `/opt`
   and `/etc/nginx` needs root; without it the dry run fails on the apt cache task
 
----
-
-# Extended Project
-
-Everything under `ansible/` applies the same concepts to a realistic two-tier
-fleet. It is additional work beyond the core lab requirements.
-
-## Structure
-
-```
-ansible/
-├── ansible.cfg
-├── requirements.yml                # Galaxy collections
-├── inventory/
-│   ├── dev.ini                     # development
-│   ├── prod.ini                    # production (2 web + 2 db, via bastion)
-│   ├── ci.ini                      # localhost, used by the converge job
-│   ├── aws_ec2.yml                 # dynamic inventory (EC2 tags → groups)
-│   └── group_vars/
-├── playbooks/
-│   ├── site.yml                    # everything, in order
-│   ├── webserver.yml               # common + application + nginx
-│   ├── database.yml                # common + postgresql
-│   ├── deploy-app.yml              # app-only rolling deployment
-│   └── system-update.yml           # OS patching + conditional reboot
-└── roles/
-    ├── common/                     # packages, users, timezone, SSH, firewall
-    ├── nginx/                      # reverse proxy + static site
-    ├── application/                # systemd service, releases + current symlink
-    └── postgresql/                 # server, tuning, pg_hba, database + role
-```
-
-Each role has its own README:
-[`common`](ansible/roles/common/README.md) ·
-[`nginx`](ansible/roles/nginx/README.md) ·
-[`application`](ansible/roles/application/README.md) ·
-[`postgresql`](ansible/roles/postgresql/README.md)
-
-## Usage
-
-All commands run from inside `ansible/`.
-
-```bash
-ansible-galaxy collection install -r requirements.yml
-
-ansible -i inventory/dev.ini all -m ping
-ansible-inventory -i inventory/dev.ini --graph
-
-# Configure the whole environment
-ansible-playbook -i inventory/dev.ini playbooks/site.yml --check --diff
-ansible-playbook -i inventory/dev.ini playbooks/site.yml
-
-# Per-tier, tag-scoped, or host-limited
-ansible-playbook -i inventory/prod.ini playbooks/webserver.yml --tags nginx
-ansible-playbook -i inventory/dev.ini  playbooks/webserver.yml --limit dev-web-01
-ansible-playbook -i inventory/dev.ini  playbooks/database.yml
-
-# Deploy a version, and roll back by naming an older one
-ansible-playbook -i inventory/prod.ini playbooks/deploy-app.yml -e application_version=1.2.0
-ansible-playbook -i inventory/prod.ini playbooks/deploy-app.yml -e application_version=1.1.0
-
-# Patch the fleet (reboots are opt-in)
-ansible-playbook -i inventory/prod.ini playbooks/system-update.yml -e allow_reboot=true
-```
-
-Production uses `serial: 1`, so nodes are configured one at a time and a failure
-stops the rollout (`max_fail_percentage: 0`) before it reaches the rest of the
-fleet.
-
-## Inventory
-
-| Inventory | Hosts | Notes |
-|---|---|---|
-| `inventory/dev.ini` | 1 web, 1 db | Direct SSH, `env_name=dev` |
-| `inventory/prod.ini` | 2 web, 2 db | Reached through a bastion via `ProxyCommand`, `env_name=prod` |
-| `inventory/ci.ini` | `localhost` | Used by the converge job; no SSH, no cloud resources |
-
-`env_name` drives environment-specific behaviour (rollout batch size, server
-names, banners), which is why it is defined **per inventory** and deliberately
-left out of `group_vars/all.yml` — a value there would outrank all three files.
-`group_vars/` lives inside `inventory/` so it is adjacent to the inventory files
-and loads regardless of which playbook runs.
-
-`inventory/aws_ec2.yml` builds the inventory from the EC2 API instead of
-hard-coded IPs — instances tagged `Role=webserver` land in `webservers`:
-
-```bash
-pip install boto3
-ansible-inventory -i inventory/aws_ec2.yml --graph
-ansible-playbook  -i inventory/aws_ec2.yml playbooks/webserver.yml --limit webservers
-```
-
-## Idempotency
-
-Every task is written so a second run changes nothing:
-
-- **State, not commands** — module state (`present`, `started`, `link`) rather
-  than `shell`/`command`, so Ansible can tell whether work is needed
-- **Read-only tasks are marked** — cache refreshes, health checks, and
-  `wait_for` probes use `changed_when: false`
-- **Handlers for restarts** — services restart only when a template, unit file,
-  or release symlink actually changed
-- **Validated writes** — `visudo -csf`, `sshd -t`, and `nginx -t` reject a broken
-  render before it lands on disk
-- **Ordered handler flushes** — `meta: flush_handlers` runs pending restarts
-  *before* health checks, so smoke tests hit the new configuration
-
-`ansible-deploy.yml` enforces this: it converges `webserver.yml` against the
-runner, runs it a second time, and fails the build unless the second run reports
-`changed=0`.
-
-## Secrets with Ansible Vault
-
-`postgresql_database_password` ships as the placeholder `changeme-use-vault`, and
-`database.yml` prints a warning while it stays that way. To do it properly:
-
-```bash
-ansible-vault create inventory/group_vars/vault.yml
-# vault_database_password: <real password>
-ansible-playbook -i inventory/dev.ini playbooks/database.yml --ask-vault-pass
-```
-
-Then reference it: `postgresql_database_password: "{{ vault_database_password }}"`.
-`.vault_pass` is git-ignored, and the task creating the database role sets
-`no_log: true` so the password never reaches CI logs.
-
----
-
 ## Grading Rubric
 
 | Criteria | Points | Where |
 |---|---|---|
-| Ansible installed and inventory working (`ansible all -m ping`) | 10 | `ansible.cfg`, `inventory.ini`, CI step 3 |
+| Ansible installed and inventory working (`ansible all -m ping`) | 10 | `ansible.cfg`, `inventory.ini` |
 | Base playbook installs packages and creates directories | 20 | `site.yml` |
 | Jinja2 template renders environment-specific config | 15 | `templates/app.conf.j2` |
 | Webserver playbook deploys nginx virtual host and index page | 20 | `webserver.yml`, `roles/webserver/templates/index.html.j2` |
